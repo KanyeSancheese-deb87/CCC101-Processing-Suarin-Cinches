@@ -1,0 +1,524 @@
+/*
+ * ============================================================================
+ *  SKELETON CENTIPEDE  --  a Processing sketch (Java mode)
+ * ============================================================================
+ *
+ *  WHY THE LAST VERSION FAILED IN PROCESSING
+ *    The earlier file was a STANDALONE Java program (it had "public class",
+ *    "main", JFrame, Swing...). Processing wraps your whole sketch inside ITS OWN
+ *    class, so a "public class" pasted inside becomes a "local class", and Java
+ *    refuses it:  "Illegal modifier for the local class ...".
+ *    A Processing sketch is written differently: no class, no main, no imports.
+ *    You write setup() and draw(), and Processing does the rest.
+ *
+ *  HOW TO RUN
+ *    1. Open Processing. File > New.
+ *    2. Select everything in the empty sketch and delete it.
+ *    3. Paste this whole file. Press the Play button (the round triangle).
+ *    4. Move your mouse over the window. The skeleton chases it.
+ *
+ *  THE 3 BIG IDEAS
+ *    1. setup() runs ONCE at the start. draw() runs again and again, about 60
+ *       times a second. Each run draws one frame of the animation.
+ *    2. mouseX and mouseY are built-in variables holding the mouse position.
+ *    3. FOLLOW THE LEADER: the head moves toward the mouse; each other segment
+ *       keeps a fixed distance behind the segment in front of it.
+ *
+ *  SCREEN COORDINATES: x grows going RIGHT, y grows going DOWN. (0, 0) is the
+ *    top-left corner of the window.
+ *
+ *  HOW TO READ THE COMMENTS
+ *    "WHAT IF" = what happens if you change, delete, or move that line.
+ * ============================================================================
+ */
+
+
+// ============================================================================
+//  SETTINGS (constants: "final" means the value can never change while running)
+// ============================================================================
+
+// How many body segments there are, head included.
+// "int" = whole number.
+// WHAT IF you set it to 60: a very long skeleton (everything is sized from this).
+// WHAT IF you set it to 0: error, because the code uses x[0] (the head).
+final int SEGMENTS = 26;
+
+// Distance in pixels between neighbouring segments.
+// "float" = a number that may have decimals. Processing lets you write plain
+// decimals like 0.07 for floats (no "f" needed).
+// WHAT IF smaller (8): vertebrae pile up on each other.
+// WHAT IF bigger (40): big gaps, only the spine bone between them.
+final float SPACING = 20;
+
+// How strongly the head is pulled toward the mouse each frame (7% of the
+// remaining distance). Far away = fast, close = slow, so it eases to a stop.
+// WHAT IF 0.5: snappy and robotic. WHAT IF 0.01: lazy and slow.
+final float EASING = 0.07;
+
+// Speed limit for the head, in pixels per frame.
+// WHAT IF 40: zooms across the window. WHAT IF 1: a very slow crawl.
+final float MAX_SPEED = 9;
+
+// How far each leg reaches sideways from the middle of the body.
+// WHAT IF 10: the legs hide inside the body circles.
+final float LEG_LENGTH = 28;
+
+// Two colors. "color" is Processing's type for a color.
+// They are only DECLARED here; we give them values inside setup().
+// WHY: color() should be called after the window exists, so we do it in setup().
+color BACKGROUND;
+color GLOW;
+
+
+// ============================================================================
+//  VARIABLES THE SKETCH REMEMBERS BETWEEN FRAMES
+//  (declared outside any function = "global": every function can use them)
+// ============================================================================
+
+// Two lists (arrays): x[i] and y[i] are the CENTER of segment number i.
+// i = 0 is the skull, i = 1 is the segment right behind it, and so on.
+// WHAT IF you declare them INSIDE draw(): they would reset every frame, so the
+//   skeleton could never remember where it is, and it would not move.
+float[] x = new float[SEGMENTS];
+float[] y = new float[SEGMENTS];
+
+// Where the head is heading (the mouse). Given real values in setup().
+float targetX;
+float targetY;
+
+// The direction the skull faces, in radians (0 = right, PI / 2 = down).
+float headAngle = 0;
+
+// Total distance walked so far. The legs use this number to swing, so they only
+// move while the creature moves.
+// WHAT IF you use frameCount here instead: legs would keep kicking while it
+//   stands still.
+float walkPhase = 0;
+
+
+// ============================================================================
+//  setup(): runs ONCE when you press Play
+// ============================================================================
+
+void setup() {
+
+  // Makes the window 900 wide and 600 tall.
+  // size() must be the FIRST line of setup(), and its numbers must be plain
+  // numbers (not variables).
+  // WHAT IF you delete it: Processing opens a small default window (100 x 100).
+  size(900, 600);
+
+  // Now that the window exists, we can create our colors.
+  // color(red, green, blue): each number is from 0 to 255.
+  BACKGROUND = color(12, 12, 18);
+  GLOW = color(90, 255, 190);
+
+  // The first goal is the middle of the window, so the skeleton does not run to
+  // the corner before you move the mouse. "width" and "height" are built-in
+  // variables holding the window size (they only work AFTER size()).
+  targetX = width / 2;
+  targetY = height / 2;
+
+  // Lay the segments out in a straight line. The head is in the middle, and each
+  // next segment is SPACING pixels further LEFT, all at the same height.
+  // WHAT IF you put every segment at the same point: it still works, because of
+  //   the "if (gap > 0)" check in updateCentipede(). WITHOUT that check, the first
+  //   frame divides by 0 and the positions become NaN (not a number) and the
+  //   skeleton disappears.
+  for (int i = 0; i < SEGMENTS; i++) {
+    x[i] = width / 2 - i * SPACING;
+    y[i] = height / 2;
+  }
+}
+
+
+// ============================================================================
+//  draw(): runs again and again (about 60 times a second)
+// ============================================================================
+
+void draw() {
+
+  // Paints the whole window with the background color. This ERASES the previous
+  // frame so we can draw a fresh one.
+  // WHAT IF you delete it (or move it into setup()): old frames are never erased,
+  //   so the skeleton leaves a smeared trail all over the window.
+  background(BACKGROUND);
+
+  // First move everything one small step, then draw it.
+  // WHAT IF you swap the order: nobody can tell the difference (you just draw the
+  //   old position first and calculate the next one afterwards).
+  // I split the work into small functions so each one is easy to read.
+  updateCentipede();
+
+  // Drawing order = layers. Whatever is drawn LATER appears ON TOP.
+  // Legs go first so they hide BEHIND the body. The skull goes last, on top.
+  // WHAT IF you call drawSkull() first: the vertebrae are drawn over the skull
+  //   and hide part of it.
+  drawLegs();
+  drawSpine();
+  drawVertebrae();
+  drawSkull();
+}
+
+
+// ============================================================================
+//  MOUSE EVENTS (Processing calls these by name automatically)
+// ============================================================================
+
+// Called every time the mouse MOVES (with no button pressed).
+// mouseX and mouseY = the mouse position inside the window.
+// WHAT IF you rename it (e.g., mouseMove): Processing never calls it, so the
+//   skeleton ignores the mouse and just sits in the middle.
+void mouseMoved() {
+  targetX = mouseX;
+  targetY = mouseY;
+}
+
+// Called when the mouse moves WHILE a button is held down.
+// WHAT IF you delete it: it follows normal movement, but ignores you while you
+//   click-and-drag.
+void mouseDragged() {
+  targetX = mouseX;
+  targetY = mouseY;
+}
+
+
+// ============================================================================
+//  HELPER FUNCTIONS (small tools used by the code below)
+// ============================================================================
+
+// The radius of segment i: about 10 near the head, shrinking to about 5 at the tail.
+// "float radiusOf(int i)" means: give me a whole number i, and I give back a float.
+// WHAT IF you remove the "- 5.0 * i / SEGMENTS" part: every segment is size 10.
+float radiusOf(int i) {
+  return 10 - 5.0 * i / SEGMENTS;
+}
+
+// The bone color of segment i: bright near the head, fading to grey at the tail.
+color boneColor(int i) {
+
+  // 240 minus 5 for every segment, but never below 70 (max picks the LARGER number).
+  // WHAT IF you remove max(): with many segments the number goes negative.
+  // (Processing is forgiving and cuts it to 0, so you would get black bones that
+  //  vanish into the black background, rather than a crash.)
+  int shade = max(70, 240 - i * 5);
+
+  // A bit less blue than red gives a warm, bone-like white.
+  return color(shade, shade - 3, shade - 15);
+}
+
+// Which direction segment i is facing, as an angle.
+// The head faces the mouse. Every other segment faces the one in front of it.
+float facing(int i) {
+
+  // "condition ? A : B" is a one-line if/else: if i is 0 use A, otherwise use B.
+  // atan2(dy, dx) turns a direction into an angle. Note: y comes FIRST.
+  // WHAT IF you swap to atan2(dx, dy): the ribs and legs tilt the wrong way.
+  return (i == 0) ? headAngle : atan2(y[i - 1] - y[i], x[i - 1] - x[i]);
+}
+
+
+// ============================================================================
+//  MOVING THE SKELETON (no drawing happens here)
+// ============================================================================
+
+void updateCentipede() {
+
+  // ---- STEP 1: move the head toward the mouse ----
+
+  // Horizontal and vertical gap to the target (positive = target is right / below).
+  float dx = targetX - x[0];
+  float dy = targetY - y[0];
+
+  // Straight-line distance to the target (Processing's dist() does Pythagoras).
+  // dist(x1, y1, x2, y2): here from (0, 0) to (dx, dy).
+  float distance = dist(0, 0, dx, dy);
+
+  // Only move if we are not (almost) exactly on the target.
+  // WHAT IF you delete this "if": when distance is exactly 0 we compute 0 / 0,
+  //   which gives NaN and breaks the whole skeleton.
+  if (distance > 0.5) {
+
+    // Step size: a fraction of the distance, but never more than MAX_SPEED.
+    // min() picks the SMALLER of two numbers.
+    // WHAT IF you change min to max: every step is at least 9 pixels, so the head
+    //   overshoots the mouse and jitters around it.
+    float step = min(distance * EASING, MAX_SPEED);
+
+    // (dx / distance) is the direction (a number between -1 and 1).
+    // Times step = how many pixels to move this frame.
+    // WHAT IF you change += to -= (both lines): it RUNS AWAY from your mouse!
+    x[0] += dx / distance * step;
+    y[0] += dy / distance * step;
+
+    // Make the head face the target.
+    headAngle = atan2(dy, dx);
+
+    // Add the distance just walked to the walk counter (this drives the legs).
+    // The 0.3 controls how fast the legs kick.
+    walkPhase += step * 0.3;
+  }
+
+  // ---- STEP 2: every other segment follows the one in front of it ----
+
+  // Starts at 1 because the head (0) has nobody to follow. Goes from FRONT to
+  // BACK, so each segment sees its leader's NEW position.
+  // WHAT IF it starts at 0: x[-1] does not exist -> ArrayIndexOutOfBoundsException.
+  // WHAT IF it goes backwards: each segment chases its leader's OLD position, so
+  //   the body stretches and looks rubbery.
+  for (int i = 1; i < SEGMENTS; i++) {
+
+    // The gap between this segment and its leader.
+    float gapX = x[i - 1] - x[i];
+    float gapY = y[i - 1] - y[i];
+    float gap = dist(0, 0, gapX, gapY);
+
+    // Protects against dividing by zero.
+    if (gap > 0) {
+
+      // Put this segment exactly SPACING pixels behind its leader.
+      // WHAT IF "-" becomes "+": it is placed IN FRONT of its leader and folds
+      //   over the head.
+      x[i] = x[i - 1] - gapX / gap * SPACING;
+      y[i] = y[i - 1] - gapY / gap * SPACING;
+    }
+  }
+}
+
+
+// ============================================================================
+//  DRAWING (no moving happens here)
+//  Processing drawing rules to remember:
+//    - fill(...)   = the inside color of shapes. noFill() = see-through inside.
+//    - stroke(...) = the outline / line color. noStroke() = no outline.
+//    - strokeWeight(n) = line thickness.
+//    - These settings STAY ON until you change them, and apply to everything
+//      drawn after them.
+//    - ellipse(centerX, centerY, width, height) is drawn from its CENTER.
+// ============================================================================
+
+void drawLegs() {
+
+  // Legs are 2 pixels thick.
+  strokeWeight(2);
+
+  // The head (i = 0) has no legs, so start from 1.
+  for (int i = 1; i < SEGMENTS; i++) {
+
+    // Lines use stroke color. The foot dots use fill color. Set both to the bone color.
+    stroke(boneColor(i));
+    fill(boneColor(i));
+
+    // Direction this segment faces, then two little arrows: one pointing forward
+    // and one pointing sideways (the forward arrow turned 90 degrees).
+    float a = facing(i);
+    float fwdX = cos(a);
+    float fwdY = sin(a);
+    float sideX = -fwdY;
+    float sideY = fwdX;
+
+    // Two legs per segment: side = -1 is one side of the body, side = +1 the other.
+    for (int side = -1; side <= 1; side += 2) {
+
+      // How far the leg swings forward / back (up to 10 pixels).
+      // sin() gives a smooth wave between -1 and 1.
+      // "- i * 0.5" delays each segment slightly, which makes the ripple that looks
+      //   like walking.
+      // "+ (side == 1 ? PI : 0)" makes the two sides move in opposite phases.
+      // WHAT IF you delete "- i * 0.5": every leg swings at the same moment.
+      // WHAT IF you delete the "+ (side == 1 ? PI : 0)" part: both sides move
+      //   together, like hopping.
+      float swing = sin(walkPhase - i * 0.5 + (side == 1 ? PI : 0)) * 10;
+
+      // HIP: where the leg leaves the body (center + sideways * radius).
+      float hipX = x[i] + sideX * side * radiusOf(i);
+      float hipY = y[i] + sideY * side * radiusOf(i);
+
+      // KNEE: 60% of the way out, swinging only 40% as much as the foot.
+      // WHAT IF the 0.6 becomes 1.0: the knee and foot are equally far out, so the
+      //   leg looks like one straight stick.
+      float kneeX = x[i] + sideX * side * LEG_LENGTH * 0.6 + fwdX * swing * 0.4;
+      float kneeY = y[i] + sideY * side * LEG_LENGTH * 0.6 + fwdY * swing * 0.4;
+
+      // FOOT: all the way out, with the full swing.
+      float footX = x[i] + sideX * side * LEG_LENGTH + fwdX * swing;
+      float footY = y[i] + sideY * side * LEG_LENGTH + fwdY * swing;
+
+      // Two bones: hip to knee, then knee to foot.
+      // WHAT IF you delete one of these lines: the leg is missing a bone.
+      line(hipX, hipY, kneeX, kneeY);
+      line(kneeX, kneeY, footX, footY);
+
+      // Knee joint: a small circle (6 wide), filled with the background color so it
+      // looks hollow. ellipse() uses its CENTER, so no "minus half" needed.
+      // (In the old Swing version we had to subtract half the size. Processing is easier.)
+      fill(BACKGROUND);
+      ellipse(kneeX, kneeY, 6, 6);
+
+      // Foot: a tiny solid dot (4 wide), filled with the bone color again.
+      fill(boneColor(i));
+      ellipse(footX, footY, 4, 4);
+    }
+  }
+}
+
+void drawSpine() {
+
+  // Thicker line (3 pixels) for the spine.
+  strokeWeight(3);
+
+  // One line between each pair of neighbours, from the tail up to the head.
+  for (int i = SEGMENTS - 1; i >= 1; i--) {
+    stroke(boneColor(i));
+    line(x[i], y[i], x[i - 1], y[i - 1]);
+  }
+}
+
+void drawVertebrae() {
+
+  // From the TAIL up to segment 1 (the skull comes afterwards, on top).
+  for (int i = SEGMENTS - 1; i >= 1; i--) {
+
+    float r = radiusOf(i);
+
+    // HOLLOW trick: fill with the background color, outline with the bone color.
+    // The fill hides the spine line and the legs' inner ends passing through it.
+    // WHAT IF you use fill(boneColor(i)) instead: solid bones instead of hollow ones.
+    // WHAT IF you use noFill(): the spine and legs show THROUGH the vertebra,
+    //   like an X-ray with no solid bone.
+    fill(BACKGROUND);
+    stroke(boneColor(i));
+    strokeWeight(2);
+
+    // A circle centered on the segment. Width and height are both 2 * radius.
+    ellipse(x[i], y[i], 2 * r, 2 * r);
+
+    // A RIB: a line straight across the segment, at 90 degrees to the way it faces.
+    float a = facing(i);
+    float sideX = -sin(a);
+    float sideY = cos(a);
+
+    // From one side of the circle to the other, using 80% of the radius so it stays
+    // inside the outline.
+    // WHAT IF 0.8 becomes 2.0: the rib sticks out past the circle.
+    strokeWeight(1.5);
+    line(x[i] - sideX * r * 0.8, y[i] - sideY * r * 0.8,
+         x[i] + sideX * r * 0.8, y[i] + sideY * r * 0.8);
+
+    // A small solid dot in the center (the spine bone passing through).
+    // noStroke() = no outline for this dot. fill(...) = solid bone color.
+    // The next loop pass calls stroke(...) again, which turns the outline back on.
+    noStroke();
+    fill(boneColor(i));
+    ellipse(x[i], y[i], 4, 4);
+  }
+}
+
+void drawSkull() {
+
+  // ---- Move and turn the "pen" so we can draw the skull facing RIGHT ----
+
+  // pushMatrix() SAVES the current position / rotation of the drawing area.
+  // popMatrix() at the end RESTORES it. They must come as a pair.
+  // WHAT IF you delete popMatrix(): anything drawn afterwards would stay moved and
+  //   rotated. (This sketch draws nothing after the skull, and Processing resets
+  //   the position at the start of every draw(), so you might not notice. Always
+  //   keep the pair.)
+  pushMatrix();
+
+  // Move the (0, 0) point to the head's center. From now on, drawing at (0, 0)
+  // means "on the head".
+  // WHAT IF you delete it: the skull is drawn around the top-left corner of the
+  //   window and spins around that corner instead of sitting on the head.
+  translate(x[0], y[0]);
+
+  // Turn the drawing area so that "forward" (+x) points where the head is facing.
+  // Now we can draw the skull as if it always faces RIGHT, and Processing turns
+  // it toward the mouse for us.
+  // ORDER MATTERS: translate first, then rotate. WHAT IF you rotate first: the head
+  //   position itself gets rotated around the window's corner, so the skull ends up in
+  //   the wrong place and swings around as the angle changes.
+  rotate(headAngle);
+
+  // ---- Fangs: each is two lines forming a pincer ----
+  stroke(boneColor(0));
+  strokeWeight(2.5);
+  for (int side = -1; side <= 1; side += 2) {
+
+    // "side * 6" = 6 pixels to the left or right of the center line.
+    line(12, side * 6, 24, side * 10);
+    line(24, side * 10, 32, side * 3);
+  }
+
+  // ---- Antennae: thin lines that wobble using a sine wave ----
+  strokeWeight(1.5);
+  for (int side = -1; side <= 1; side += 2) {
+
+    // 0.55 radians (about 31 degrees) outward, plus a small wobble that changes
+    // with time. frameCount = how many frames have been drawn so far (built in).
+    // WHAT IF you delete the sin(...) part: stiff antennae that never move.
+    float ang = side * 0.55 + sin(frameCount * 0.1) * 0.15;
+
+    // From beside the skull to 28 pixels away in direction "ang".
+    line(6, side * 9, 6 + cos(ang) * 28, side * 9 + sin(ang) * 28);
+  }
+
+  // ---- Cranium (the skull dome): hollow oval, 32 wide and 28 tall ----
+  // Centered on (0, 0) = the head center, because of translate() above.
+  fill(BACKGROUND);
+  stroke(boneColor(0));
+  strokeWeight(2);
+  ellipse(0, 0, 32, 28);
+
+  // ---- Eye sockets with glowing pupils ----
+  for (int side = -1; side <= 1; side += 2) {
+
+    // Socket: a black circle (10 wide) with a bone outline.
+    fill(0);
+    stroke(boneColor(0));
+    ellipse(7, side * 7, 10, 10);
+
+    // The glowing pupil: a small circle (5 wide) with no outline.
+    // WHAT IF you change GLOW's numbers in setup() to color(255, 0, 0): red eyes.
+    noStroke();
+    fill(GLOW);
+    ellipse(7.5, side * 7, 5, 5);
+  }
+
+  // ---- Nose hole: a small triangle pointing forward (3 corner points) ----
+  // triangle(x1, y1, x2, y2, x3, y3)
+  stroke(boneColor(0));
+  strokeWeight(1.5);
+  noFill();
+  triangle(12, -2, 16, 0, 12, 2);
+
+  // Restore the drawing area to how it was (undo translate and rotate).
+  popMatrix();
+}
+
+/*
+ * ============================================================================
+ *  QUICK EXPERIMENT LIST (try one at a time, then undo)
+ * ============================================================================
+ *   1. In setup(), change GLOW to color(255, 0, 0). Red eyes.
+ *   2. In drawVertebrae(), change fill(BACKGROUND) to noFill(). X-ray mode.
+ *   3. Change SEGMENTS to 50. A longer skeleton.
+ *   4. Change MAX_SPEED to 25 and EASING to 0.2. A nervous speedster.
+ *   5. Delete background(BACKGROUND); from draw(). Trails everywhere.
+ *
+ *  IDEAS TO UPGRADE (great for extra points)
+ *   - Click to toggle between "chase" and "run away" (add a mousePressed() function).
+ *   - Make the eyes turn red when the mouse is close (check "distance" in
+ *     updateCentipede()).
+ *   - Draw a glowing dot at the mouse position as a "bait".
+ *   - Press a key to change the number of segments (add a keyPressed() function).
+ *
+ *  COMMON PROCESSING ERRORS
+ *   "Missing a semicolon" / "unexpected token" -> a ; or } is missing nearby
+ *   "The function X does not exist"            -> misspelled name, or wrong inputs
+ *   "Cannot find anything named X"             -> misspelled variable, or it was
+ *                                                 declared inside another function
+ *   "Illegal modifier for the local class"     -> you pasted a standalone Java program
+ *                                                 (public class / main) into Processing
+ * ============================================================================
+ */
